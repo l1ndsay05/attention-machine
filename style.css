@@ -145,8 +145,21 @@ body.shock-mode {
   text-align: center;
 }
 
+.shock-item a {
+    display: block;
+    width: 100%;
+}
+
 #shock {
     background: black;
     color: red;
 }
 
+#storyList a {
+    color: inherit;
+    text-decoration: none;
+}
+
+#storyList a:hover {
+    text-decoration: underline;
+}

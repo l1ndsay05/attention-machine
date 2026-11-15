@@ -9,25 +9,25 @@ fetch(apiUrl)
     .then(data => {
         const list = document.getElementById("storyList");
         data.results.forEach(item => {
-            const li = document.createElement("li");
+          // NYT sometimes returns empty placeholder items; skip them
+          if (!item.title || !item.url) return;
 
-            const original = item.title;
-            const shock  = makeShocking(item.title);
+          const li = document.createElement("li");
 
-            // const link = document.createElement("a");
-            // link.href = item.url;
-            // link.target = "_blank";
-            // link.rel = "noopener noreferrer";
-            // link.textContent = item.title;
+          const original = item.title;
+          const shock = makeShocking(item.title);
 
-            li.dataset.original = original;
-            li.dataset.shock = shock;
+          const link = document.createElement("a");
+          link.href = item.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = original;
 
-            li.textContent = original;
-            //li.appendChild(link);
-            list.appendChild(li);
-            console.log("original:", original);
-            console.log("shock:", shock);
+          li.dataset.original = original;
+          li.dataset.shock = shock;
+
+          li.appendChild(link);
+          list.appendChild(li);
         });
 
         const today = new Date().toLocaleDateString();
@@ -87,6 +87,7 @@ function makeShocking(text) {
 
 normalBtn.addEventListener("click", () => {
     console.log("normal");
+    stopShockMotion();
 
     document.body.classList.remove("shock-mode");
     document.body.classList.add("normal-mode");
@@ -98,7 +99,7 @@ normalBtn.addEventListener("click", () => {
 
     items.forEach(li => {
         // restore text
-        li.textContent = li.dataset.original;
+        li.querySelector("a").textContent = li.dataset.original;
 
         // remove shock class
         li.classList.remove("shock-item");
@@ -137,7 +138,7 @@ shockBtn.addEventListener("click", () => {
     const items = document.querySelectorAll('#storyList li');
     items.forEach((li, i) => {
 
-        li.textContent = li.dataset.shock;
+        li.querySelector("a").textContent = li.dataset.shock;
 
         li.classList.add("shock-item");
 
@@ -154,6 +155,7 @@ shockBtn.addEventListener("click", () => {
 
         randomShape(li);
     });
+    startShockMotion();
 });
 
 function randomColor() {
@@ -251,3 +253,105 @@ function randomShape(li) {
   }
 }
 
+/************************************************************
+    SHOCK MODE MOTION
+************************************************************/
+
+let animId = null;
+let bodies = [];
+const mouse = { x: -9999, y: -9999 };
+
+// track the mouse position relative to the story list
+document.addEventListener("mousemove", e => {
+    const rect = document.getElementById("storyList").getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+});
+
+document.addEventListener("mouseleave", () => {
+    mouse.x = -9999;
+    mouse.y = -9999;
+});
+
+function startShockMotion() {
+    const items = document.querySelectorAll("#storyList li");
+
+    bodies = [...items].map(li => ({
+        li,
+        x: parseFloat(li.style.left) || 0,
+        y: parseFloat(li.style.top) || 0,
+        vx: (Math.random() - 0.5) * 0.8,   // starting drift speed
+        vy: (Math.random() - 0.5) * 0.8,
+        rot: parseFloat(li.dataset.rot) || 0,
+        spin: (Math.random() - 0.5) * 0.1  // slow rotation
+    }));
+
+    cancelAnimationFrame(animId);
+    animId = requestAnimationFrame(stepShockMotion);
+}
+
+function stopShockMotion() {
+    cancelAnimationFrame(animId);
+    animId = null;
+    bodies = [];
+}
+
+function stepShockMotion() {
+    const list = document.getElementById("storyList");
+    const W = list.clientWidth;
+    const H = list.clientHeight;
+
+    const REPEL_RADIUS = 250;  // how close the mouse gets before items flee
+    const REPEL_STRENGTH = 0.12;
+    const MAX_SPEED = 2.5;
+    const FRICTION = 0.985;
+
+    bodies.forEach(b => {
+        // pause the story you're hovering so you can still click it
+        if (b.li.matches(":hover")) return;
+
+        const w = b.li.offsetWidth;
+        const h = b.li.offsetHeight;
+
+        // push away from the mouse
+        const dx = (b.x + w / 2) - mouse.x;
+        const dy = (b.y + h / 2) - mouse.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < REPEL_RADIUS && dist > 0) {
+            const force = (1 - dist / REPEL_RADIUS) * REPEL_STRENGTH;
+            b.vx += (dx / dist) * force;
+            b.vy += (dy / dist) * force;
+        }
+
+        // gentle random wandering
+        b.vx += (Math.random() - 0.5) * 0.03;
+        b.vy += (Math.random() - 0.5) * 0.03;
+
+        // slow down over time and cap speed
+        b.vx *= FRICTION;
+        b.vy *= FRICTION;
+        const speed = Math.hypot(b.vx, b.vy);
+        if (speed > MAX_SPEED) {
+            b.vx *= MAX_SPEED / speed;
+            b.vy *= MAX_SPEED / speed;
+        }
+
+        b.x += b.vx;
+        b.y += b.vy;
+
+        // bounce off the edges
+        if (b.x < 0)     { b.x = 0;     b.vx =  Math.abs(b.vx); }
+        if (b.x + w > W) { b.x = W - w; b.vx = -Math.abs(b.vx); }
+        if (b.y < 0)     { b.y = 0;     b.vy =  Math.abs(b.vy); }
+        if (b.y + h > H) { b.y = H - h; b.vy = -Math.abs(b.vy); }
+
+        b.rot += b.spin;
+
+        b.li.style.left = b.x + "px";
+        b.li.style.top = b.y + "px";
+        b.li.style.transform = `rotate(${b.rot}deg)`;
+    });
+
+    animId = requestAnimationFrame(stepShockMotion);
+}
